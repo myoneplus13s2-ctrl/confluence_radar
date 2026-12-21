@@ -1,5 +1,12 @@
 # Confluence Radar
 
+> **December 2026: only the Prime Oscillator and the fibs are kept.** The Gold, BOS/CHoCH and trend signals were
+> removed from the site and from Telegram, and the hourly TradingView capture is switched off. The site now shows:
+> **Prime Osc** (beyond ±70 by default, set on the Telegram tab), **Fib hits**, **My alerts**, **Fibs**, **Symbols**
+> (oscillator and fibs for every symbol the site covers), **Watchlist** and **Telegram**. Symbols covered are the
+> watchlist, every symbol from the earlier screener uploads, and symbols with a fib entered by hand. The sections below
+> describe the older screener features and are kept for reference.
+
 Upload hourly screenshots of two TradingView screeners and get a searchable history of every signal, plus a tracker that tells you when a Gold signal is followed by a same-direction BOS or CHoCH.
 
 - **Divergence screener** ("My MTF Screener v6"): G🔥 Gold Buy, G❄ Gold Sell, V↑/V↓ VMC divergences, R↑/R↓ RSI divergences.

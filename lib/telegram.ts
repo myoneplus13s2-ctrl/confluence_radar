@@ -2,42 +2,22 @@
 // TELEGRAM_CHAT_ID, or is found from the first message sent to the bot and saved in the settings table.
 import type postgres from "postgres";
 
+// Gold, BOS/CHoCH, trend and capture alerts were removed at the owner's request: only fibs, the user's own price
+// alerts and the Prime Oscillator are sent. Older saved settings may still hold those keys; they're ignored.
 export interface AlertSettings {
-  goldNew: boolean; // digest: Gold signals new in the latest upload
   fibHit: boolean; // digest: price reaching any fib level
-  structureNew: boolean; // digest: BOS/CHoCH signals new in the latest upload
-  gold: boolean; // every new Gold signal (old one-message-per-signal alert)
-  goldStructure: boolean; // Gold followed by same-direction BOS/CHoCH
-  fibTouch: boolean; // Gold, then price at a matching fib
-  fibStructure: boolean; // Gold, fib touch, then BOS/CHoCH
-  trendChange: boolean; // a timeframe's trend flips
-  trendPotential: boolean; // higher high in a downtrend / lower low in an uptrend
-  trendTfs: string[];
   fibTolerancePct: number; // how close counts as touching a fib level
-  captureHealth: boolean; // the hourly capture failed, came back short, or stopped uploading
-  captureStaleMinutes: number;
   priceAlerts: boolean; // the user's own price alerts, one message each
   oscExtreme: boolean; // digest: Prime Oscillator above +oscLevel or below -oscLevel on 1H/2H/4H/1D
   oscLevel: number;
 }
 
 export const DEFAULT_SETTINGS: AlertSettings = {
-  goldNew: true,
   fibHit: true,
-  structureNew: false,
-  gold: false,
-  goldStructure: false,
-  fibTouch: false,
-  fibStructure: false,
-  trendChange: false,
-  trendPotential: false,
-  trendTfs: ["1h", "4h", "1D"],
   fibTolerancePct: 0.15,
-  captureHealth: true,
-  captureStaleMinutes: 90,
   priceAlerts: true,
   oscExtreme: true,
-  oscLevel: 80,
+  oscLevel: 70,
 };
 
 export async function getSetting<T>(sql: postgres.Sql, key: string): Promise<T | null> {

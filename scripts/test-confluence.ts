@@ -173,7 +173,6 @@ async function e2e() {
   process.env.TELEGRAM_CHAT_ID = "42";
   const { db, sql } = await import("../lib/db");
   const { tick } = await import("../lib/radar");
-  const { fibSignals } = await import("../lib/queries");
 
   const now = Date.now();
   const M15 = 15 * 60_000;
@@ -204,56 +203,26 @@ async function e2e() {
 
   await sql().unsafe("DROP TABLE IF EXISTS watchlist, osc_signals, osc_readings, price_alerts, level_hits, candles, candle_sets, fib_runs, fib_hits, fibs, trends, settings, alerts, ticks, sightings, signals, uploads, corrections");
   const s = await db();
-  // The older one-message alerts (now off by default) are checked first; the digest has its own section below.
+  // Gold, BOS/CHoCH and trends were removed: a symbol from the earlier uploads is still covered, and nothing about
+  // its Gold signal is sent or worked out.
   const { setSetting, DEFAULT_SETTINGS } = await import("../lib/telegram");
-  await setSetting(s, "alerts", { ...DEFAULT_SETTINGS, goldNew: false, fibHit: false, structureNew: false, goldStructure: true, fibTouch: true,
-    fibStructure: true, trendChange: true, trendPotential: true, captureHealth: true });
-  const goldTime = new Date(priceDrop[15].t);
-  const bosTime = new Date(priceDrop[36].t);
-  const insert = (code: string, family: string, source: string, time: Date) => s`
+  await setSetting(s, "alerts", { ...DEFAULT_SETTINGS });
+  await s`
     INSERT INTO signals (symbol, source, tf, code, family, direction, signal_time, first_seen_at, last_seen_at)
-    VALUES ('TESTUSDT.P', ${source}, '15m', ${code}, ${family}, 'bull', ${time}, now(), now()) RETURNING id`;
-  const [gold] = await insert("GOLD_BUY", "gold", "divergence", goldTime);
+    VALUES ('TESTUSDT.P', 'divergence', '15m', 'GOLD_BUY', 'gold', 'bull', ${new Date(priceDrop[15].t)}, now(), now())`;
   await s`INSERT INTO fibs (symbol, tf, direction, high, low) VALUES ('TESTUSDT.P', '4h', 'bull', 100, 80)`;
-  await s`INSERT INTO fibs (symbol, tf, direction, high, low) VALUES ('TESTUSDT.P', '1h', 'bear', 100, 80)`; // wrong direction for a Gold Buy
 
   let sum = await tick(s);
   assert.deepEqual(sum.errors, []);
-  assert.equal(sum.trendsUpdated, 4);
+  assert.equal(sum.symbols, 1);
+  assert.equal(sum.trendsUpdated, 1); // only the 15m price
   assert.equal(sum.fibsRedrawn, 8); // too few candles for swing length 50, so no auto fibs, but each timeframe ran
-  assert.equal(sum.fibHits, 1);
-  assert.equal(sum.structureAfterFib, 0);
-  let rows = await fibSignals(s, 14);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].gold_id, gold.id);
-  assert.equal(rows[0].status, "touched");
-  assert.equal(rows[0].ratio, 0.5);
-  assert.equal(sent.length, 1);
-  assert.match(sent[0], /🎯 <b>TESTUSDT\.P<\/b> 15m <b>Gold Buy<\/b>[\s\S]*green fib <b>0\.5<\/b> = 90/);
-  assert.match(sent[0], /Trend: 15m ↓ · 1H ↓ · 4H ↓ · 1D ↓/);
-
-  // A BOS after the touch makes it the stronger signal (and is also a plain Gold → BOS match)
-  await insert("INT_BOS_BULL", "bos", "structure", bosTime);
-  sent.length = 0;
+  assert.equal(sent.length, 0); // the first run only records the fib levels already hit
   sum = await tick(s);
   assert.equal(sum.fibsRedrawn, 0); // no new candle has closed since
-  assert.equal(sum.structureAfterFib, 1);
-  rows = await fibSignals(s, 14);
-  assert.equal(rows[0].status, "stronger");
-  assert.equal(rows[0].structure_code, "INT_BOS_BULL");
-  assert.equal(sent.length, 2);
-  assert.ok(sent.some((m) => m.startsWith("💥 <b>Stronger: TESTUSDT.P</b>")));
-  assert.ok(sent.some((m) => m.startsWith("✅ <b>TESTUSDT.P</b> 15m <b>Gold Buy</b>")));
-
-  // Nothing new: nothing sent again. Then price breaks above the last lower high: potential change alerts.
-  sent.length = 0;
-  await tick(s);
   assert.equal(sent.length, 0);
-  trendPoints = [...down.slice(0, -1), 93];
-  await tick(s);
-  assert.deepEqual(sent.map((m) => m.match(/TESTUSDT\.P (\w+)<\/b> potential trend change ↑/)?.[1]).sort(), ["1D", "1H", "4H"]);
-  assert.equal(sent.length, 3); // 15m is off by default
-  assert.equal((await s`SELECT count(*)::int AS n FROM ticks`)[0].n, 4);
+  assert.equal((await s`SELECT count(*)::int AS n FROM ticks`)[0].n, 2);
+  assert.deepEqual((await s`SELECT DISTINCT tf FROM trends`).map((r) => r.tf), ["15m"]);
 
   // ── auto fibs ──
   legPoints = [100, 80, 95, 70, 90, 120, 100, 130, 105, 115, 95, 108];
@@ -275,9 +244,9 @@ async function e2e() {
   assert.ok(auto.every((f) => (f.direction === "bear") === !f.active && (f.direction === "bear") === !!f.ended_at));
   assert.equal(auto.filter((f) => f.active).length, 6);
 
-  // ── The Telegram digest: new Gold signals and every fib level hit, one block per symbol ──
+  // ── The Telegram digest: every fib level hit, one block per symbol. Gold signals are left out. ──
   const { setSetting: set2, DEFAULT_SETTINGS: defaults } = await import("../lib/telegram");
-  await set2(s, "alerts", { ...defaults, captureHealth: false }); // the digest only
+  await set2(s, "alerts", { ...defaults });
   await s`DELETE FROM fibs`;
   await s`DELETE FROM alerts`;
   trendPoints = [95, 98]; // inside both fibs below: neither is broken
@@ -295,26 +264,21 @@ async function e2e() {
   assert.equal(sent.length, 1);
   assert.equal(sent[0], [
     "<b>TEST</b>",
-    "<tg-spoiler>🔥 Gold Buy - 15m 🆕, 1H 🆕</tg-spoiler>",
-    "❄️ Gold Sell - 4H",
-    "<tg-spoiler>🟡 Fib - 4H 0.5 fib hit · 90 🆕 (Gold Buy confluence)</tg-spoiler>",
+    "<tg-spoiler>🟢 Fib - 4H 0.5 fib hit · 90 🆕</tg-spoiler>",
   ].join("\n"));
   // Nothing new: nothing sent. The same level again doesn't count twice.
   sent.length = 0;
   sum = await tick(s);
   assert.equal(sum.levelHits, 0);
   assert.equal(sent.length, 0);
-  // A new hit (the red fib's 0.5 at 110, from below) repeats the Gold lines and the earlier hit. The 4H Gold Sell is
-  // past its 14-day window, so this is no confluence, but it still shows as the latest 4H Gold.
+  // A new hit (the red fib's 0.5 at 110, from below) repeats the earlier hit
   recent15 = path([105, 110.05], 4, M15, now + M15);
   sum = await tick(s);
   assert.equal(sum.levelHits, 1);
   assert.equal(sent[0], [
     "<b>TEST</b>",
-    "🔥 Gold Buy - 15m, 1H",
-    "❄️ Gold Sell - 4H",
     "<tg-spoiler>🔴 Fib - 1H 0.5 fib hit · 110 🆕</tg-spoiler>",
-    "🟡 Fib - 4H 0.5 fib hit · 90 (Gold Buy confluence)",
+    "🟢 Fib - 4H 0.5 fib hit · 90",
   ].join("\n"));
   recent15 = null;
   // A fib entered by hand goes once a candle on its timeframe closes beyond its start after it was added
@@ -328,7 +292,7 @@ async function e2e() {
   assert.equal(sum.manualFibsRemoved, 0);
 
 
-  // ── Prime Oscillator: above +80 after a rally, sent once in the digest, then back inside ──
+  // ── Prime Oscillator: above +70 (the default level) after a rally, sent once in the digest, then back inside ──
   {
     let rally = 0;
     const fakeFetch = globalThis.fetch;
@@ -348,8 +312,7 @@ async function e2e() {
     await s`DELETE FROM level_hits`;
     await s`DELETE FROM osc_readings`; // read earlier from the other test candles
     await s`DELETE FROM osc_signals`;
-    await s`UPDATE signals SET first_seen_at = now() - interval '1 day'`; // no Gold news in the digest
-    await set2(s, "alerts", { ...defaults, captureHealth: false, goldNew: false, fibHit: false });
+    await set2(s, "alerts", { ...defaults, fibHit: false });
     const nextClose = () => s`UPDATE osc_readings SET candle_t = candle_t - interval '1 day'`; // as if a day of candles has closed since
     sent.length = 0;
     sum = await tick(s);
@@ -363,9 +326,9 @@ async function e2e() {
     assert.equal(sum.oscChecked, 4);
     const osc = await s`SELECT tf, side, ended_t, last_value FROM osc_signals ORDER BY tf`;
     assert.deepEqual(osc.map((o) => `${o.tf} ${o.side}`), ["1D ob", "1h ob", "2h ob", "4h ob"]);
-    assert.ok(osc.every((o) => !o.ended_t && o.last_value > 80));
+    assert.ok(osc.every((o) => !o.ended_t && o.last_value > 70));
     assert.equal(sent.length, 1);
-    assert.match(sent[0], /^<b>TEST<\/b>\n🔥 Gold Buy - 15m, 1H\n❄️ Gold Sell - 4H\n<tg-spoiler>🌡️ Prime Osc above \+80 - 1H \+\d+ 🆕, 2H \+\d+ 🆕, 4H \+\d+, 1D \+\d+<\/tg-spoiler>$/);
+    assert.match(sent[0], /^<b>TEST<\/b>\n<tg-spoiler>🌡️ Prime Osc above \+70 - 1H \+\d+ 🆕, 2H \+\d+ 🆕, 4H \+\d+, 1D \+\d+<\/tg-spoiler>$/);
     sent.length = 0;
     sum = await tick(s);
     assert.equal(sum.oscChecked, 0); // not redone before the next candle closes
@@ -403,32 +366,13 @@ async function e2e() {
   assert.equal(st.candles.at(-1)!.t, today - D); // today's candle is still forming
   globalThis.fetch = tickFetch;
 
-  // ── capture health ──
-  const { captureReport, checkStale } = await import("../lib/health");
-  await set2(s, "alerts", defaults); // capture warnings are on by default
+  // ── capture reports: still recorded if one comes in, but no Telegram warnings any more (the capture is off) ──
+  const { captureReport } = await import("../lib/health");
   sent.length = 0;
   for (const n of [239, 240, 239]) assert.deepEqual(await captureReport(s, { charts: [{ name: "divergence", ok: true, signals: n }] }), []);
-  assert.equal(sent.length, 0);
-  const t0 = new Date("2026-01-01T10:33:00Z");
-  let problems = await captureReport(s, {
-    charts: [{ name: "divergence", ok: true, signals: 119 }, { name: "smc", ok: false, signals: 0, error: "No Confluence Radar entries" }],
-  }, t0);
-  assert.equal(problems.length, 2);
-  assert.equal(sent.length, 1);
-  assert.match(sent[0], /Capture missed something[\s\S]*divergence<\/b> read only 119 signals \(usually 239\)[\s\S]*smc<\/b> failed: No Confluence/);
-  // The short read didn't lower the usual count, and the same hour isn't sent twice
-  problems = await captureReport(s, { charts: [{ name: "divergence", ok: true, signals: 120 }] }, t0);
+  const problems = await captureReport(s, { charts: [{ name: "smc", ok: false, signals: 0, error: "No Confluence Radar entries" }] });
   assert.equal(problems.length, 1);
-  assert.equal(sent.length, 1);
-
-  // No upload for 2 hours: one warning per gap
-  sent.length = 0;
-  await s`INSERT INTO uploads (source, captured_at, created_at, tz_offset_min, raw) VALUES ('structure', now(), now() - interval '2 hours', 0, '{}')`;
-  assert.equal(await checkStale(s), 1);
-  assert.match(sent[0], /No BOS\/CHoCH signals for 2h 0m/);
-  assert.equal(await checkStale(s), 0);
-  await s`INSERT INTO uploads (source, captured_at, tz_offset_min, raw) VALUES ('structure', now(), 0, '{}')`;
-  assert.equal(await checkStale(s), 0);
+  assert.equal(sent.length, 0);
 
   globalThis.fetch = realFetch;
   await sql().end();

@@ -2,11 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FIB_TFS, fibLevels } from "@/lib/fibs";
-import { ago, getJson, Sig } from "./ui";
+import { ago, getJson } from "./ui";
 
 type Fmt = (s: string) => string;
 
-const TREND_TFS = ["15m", "1h", "4h", "1D"];
 const tfLabel = (tf: string) => tf.replace(/h$/, "H");
 
 function price(p: number | null | undefined): string {
@@ -49,7 +48,7 @@ export function CheckBar({ fmt, onDone }: { fmt: Fmt; onDone: () => void }) {
         {last
           ? <>Prices last checked {fmt(last.started_at)} ({ago(last.started_at)}): {last.summary.symbols} symbols, {last.summary.alertsSent} alerts sent.</>
           : "Prices haven't been checked yet."}
-        {" "}Checked automatically every 15 minutes and after each upload.
+        {" "}Checked automatically every 15 minutes.
       </span>
       <button className="btn small" disabled={busy} onClick={run}>{busy ? "Checking…" : "Check now"}</button>
       {err && <span className="status-err">{err}</span>}
@@ -59,173 +58,6 @@ export function CheckBar({ fmt, onDone }: { fmt: Fmt; onDone: () => void }) {
         </details>
       ) : null}
     </div>
-  );
-}
-
-// ─────────────────────────────── Gold → Fib ───────────────────────────────
-
-interface FibSignal {
-  gold_id: number; symbol: string; tf: string; code: string; direction: string; signal_time: string; window_end: string;
-  fib_id: number; fib_tf: string; high: number; low: number; note: string | null; active: boolean;
-  fib_source: "manual" | "auto"; forming: boolean;
-  ratio: number | null; level: number | null; touched_at: string | null; at_signal: boolean | null;
-  structure_id: number | null; structure_tf: string | null; structure_code: string | null; structure_time: string | null;
-  status: "stronger" | "touched" | "waiting" | "expired";
-}
-
-const STATUS_LABEL: Record<FibSignal["status"], string> = {
-  stronger: "Fib + BOS/CHoCH",
-  touched: "At fib",
-  waiting: "Waiting for fib",
-  expired: "Expired",
-};
-
-export function FibSignals({ fmt, refresh }: { fmt: Fmt; refresh: number }) {
-  const [rows, setRows] = useState<FibSignal[] | null>(null);
-  const [status, setStatus] = useState("");
-  const [days, setDays] = useState("14");
-  const [symbol, setSymbol] = useState("");
-  const [err, setErr] = useState("");
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    getJson<FibSignal[]>(`/api/fib-signals?sinceDays=${days}`).then((r) => { setRows(r); setErr(""); }).catch((e) => setErr(e.message));
-  }, [days, refresh, n]);
-  const shown = useMemo(() => rows?.filter((r) => (!status || r.status === status) && (!symbol || r.symbol.includes(symbol.toUpperCase()))), [rows, status, symbol]);
-
-  return (
-    <>
-      <div className="panel filters">
-        <CheckBar fmt={fmt} onDone={() => setN((x) => x + 1)} />
-        <div className="muted small">
-          After a Gold Buy the site watches the symbol&apos;s green fibs (red fibs for a Gold Sell) until price reaches 0.5, 0.618 or 0.786
-          (also 0.382 on 1D and 1W). A same-direction BOS or CHoCH after that touch makes it the stronger signal.
-          Fibs are drawn automatically from the swing structure on 1H, 2H, 4H, 1D and 1W; you can add your own on the Fibs tab.
-        </div>
-        <div className="row">
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All</option>
-            <option value="stronger">Fib + BOS/CHoCH</option>
-            <option value="touched">At fib</option>
-            <option value="waiting">Waiting for fib</option>
-            <option value="expired">Expired</option>
-          </select>
-          <select value={days} onChange={(e) => setDays(e.target.value)}>
-            <option value="3">Gold in last 3 days</option>
-            <option value="7">Gold in last 7 days</option>
-            <option value="14">Gold in last 14 days</option>
-            <option value="30">Gold in last 30 days</option>
-          </select>
-          <input type="text" placeholder="Symbol" value={symbol} onChange={(e) => setSymbol(e.target.value)} />
-        </div>
-      </div>
-      <div className="panel tablewrap">
-        {err && <div className="status-err">{err}</div>}
-        {shown && shown.length === 0 ? (
-          <div className="empty">No Gold signals on symbols with a matching fib yet.</div>
-        ) : (
-          <table>
-            <thead><tr><th>Status</th><th>Symbol</th><th>Gold</th><th>Fib</th><th>Touch</th><th>Then BOS/CHoCH</th></tr></thead>
-            <tbody>
-              {shown?.map((r) => (
-                <tr key={`${r.gold_id}-${r.fib_id}`}>
-                  <td><span className={`badge ${r.status}`}>{STATUS_LABEL[r.status]}</span></td>
-                  <td><b>{r.symbol}</b></td>
-                  <td className="nowrap"><Sig code={r.code} /> {tfLabel(r.tf)}<div className="small muted">{fmt(r.signal_time)}</div></td>
-                  <td className="nowrap">
-                    <span className={r.direction === "bull" ? "sig bull" : "sig bear"}>{tfLabel(r.fib_tf)} {r.direction === "bull" ? "green" : "red"}</span>
-                    {r.fib_source === "auto" && <span className="small muted"> auto{r.forming ? ", forming" : ""}</span>}
-                    <div className="small muted">{fibLevels({ direction: r.direction as "bull" | "bear", high: r.high, low: r.low, tf: r.fib_tf }).map((l) => price(l.price)).join(" / ")}</div>
-                    {r.note && <div className="small muted">{r.note}</div>}
-                  </td>
-                  <td className="nowrap">
-                    {r.touched_at ? <>
-                      <b>{r.ratio}</b> at {price(r.level)}
-                      <div className="small muted">{r.at_signal ? "already there on the Gold bar" : fmt(r.touched_at)}</div>
-                    </> : <span className="small muted">{r.status === "waiting" ? `watching until ${fmt(r.window_end)}` : "–"}</span>}
-                  </td>
-                  <td className="nowrap">
-                    {r.structure_code ? <><Sig code={r.structure_code} /> {tfLabel(r.structure_tf!)}<div className="small muted">{fmt(r.structure_time!)}</div></> : <span className="small muted">–</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </>
-  );
-}
-
-// ─────────────────────────────── Trends ───────────────────────────────
-
-interface TrendRow {
-  symbol: string; tf: string; trend: "up" | "down" | "range"; potential: "up" | "down" | null; since: string | null;
-  last_high: { price: number; t: number; kind: string } | null; last_low: { price: number; t: number; kind: string } | null;
-  price: number; note: string | null; updated_at: string;
-}
-
-const TREND_TEXT = { up: "↑ Up", down: "↓ Down", range: "↔ Range" };
-
-export function Trends({ fmt, refresh }: { fmt: Fmt; refresh: number }) {
-  const [rows, setRows] = useState<TrendRow[] | null>(null);
-  const [err, setErr] = useState("");
-  const [symbol, setSymbol] = useState("");
-  const [onlyTurning, setOnlyTurning] = useState(false);
-  const [n, setN] = useState(0);
-  useEffect(() => { getJson<TrendRow[]>("/api/trends").then(setRows).catch((e) => setErr(e.message)); }, [refresh, n]);
-  const bySymbol = useMemo(() => {
-    const m = new Map<string, Record<string, TrendRow>>();
-    for (const r of rows ?? []) {
-      if (symbol && !r.symbol.includes(symbol.toUpperCase())) continue;
-      m.set(r.symbol, { ...(m.get(r.symbol) ?? {}), [r.tf]: r });
-    }
-    return [...m.entries()].filter(([, tfs]) => !onlyTurning || Object.values(tfs).some((t) => t.potential));
-  }, [rows, symbol, onlyTurning]);
-
-  return (
-    <>
-      <div className="panel filters">
-        <CheckBar fmt={fmt} onDone={() => setN((x) => x + 1)} />
-        <div className="muted small">
-          From each timeframe&apos;s confirmed swing highs and lows (5 bars either side) on Bitget prices: higher high + higher low is an uptrend,
-          lower high + lower low a downtrend. ⚠ marks a potential change: a higher high in a downtrend, or a lower low in an uptrend.
-          Symbols with a signal in the last 7 days, or a fib, are tracked.
-        </div>
-        <div className="row">
-          <input type="text" placeholder="Symbol" value={symbol} onChange={(e) => setSymbol(e.target.value)} />
-          <label className="small"><input type="checkbox" checked={onlyTurning} onChange={(e) => setOnlyTurning(e.target.checked)} /> Only symbols with a potential change</label>
-        </div>
-      </div>
-      <div className="panel tablewrap">
-        {err && <div className="status-err">{err}</div>}
-        {rows && bySymbol.length === 0 ? <div className="empty">No trends yet. Press Check now.</div> : (
-          <table className="board">
-            <thead><tr><th>Symbol</th>{TREND_TFS.map((tf) => <th key={tf}>{tfLabel(tf)}</th>)}</tr></thead>
-            <tbody>
-              {bySymbol.map(([sym, tfs]) => (
-                <tr key={sym}>
-                  <td><b>{sym}</b><div className="small muted">{price(tfs["15m"]?.price)}</div></td>
-                  {TREND_TFS.map((tf) => {
-                    const t = tfs[tf];
-                    if (!t) return <td key={tf} className="muted">–</td>;
-                    return (
-                      <td key={tf} title={t.note ?? ""}>
-                        <span className={`sig ${t.trend === "up" ? "bull" : t.trend === "down" ? "bear" : ""}`}>{TREND_TEXT[t.trend]}</span>
-                        {t.potential && <span className="warn"> ⚠ turning {t.potential === "up" ? "↑" : "↓"}</span>}
-                        <span className="line muted">
-                          {t.last_high && `${t.last_high.kind} ${price(t.last_high.price)}`}{t.last_high && t.last_low && " · "}{t.last_low && `${t.last_low.kind} ${price(t.last_low.price)}`}
-                        </span>
-                        {t.potential && t.note && <span className="line muted">{t.note}</span>}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </>
   );
 }
 
@@ -249,7 +81,7 @@ export function Fibs({ fmt, refresh }: { fmt: Fmt; refresh: number }) {
   const [err, setErr] = useState("");
   const [n, setN] = useState(0);
   useEffect(() => { getJson<FibRow[]>("/api/fibs").then(setRows).catch((e) => setErr(e.message)); }, [refresh, n]);
-  // Symbols to pick from: every symbol with a signal, plus those with fibs
+  // Symbols to pick from: every symbol the site covers, plus those with fibs
   const [signalSymbols, setSignalSymbols] = useState<string[]>([]);
   useEffect(() => { getJson<Array<{ symbol: string }>>("/api/symbols").then((r) => setSignalSymbols(r.map((x) => x.symbol))).catch(() => {}); }, [refresh]);
   const symbolList = useMemo(() => [...new Set([...signalSymbols, ...(rows ?? []).map((f) => f.symbol)])].sort(), [signalSymbols, rows]);
@@ -285,10 +117,10 @@ export function Fibs({ fmt, refresh }: { fmt: Fmt; refresh: number }) {
     <>
       <form className="panel" onSubmit={submit}>
         <div className="muted small" style={{ marginBottom: 8 }}>
-          Fibs are drawn automatically on 5m, 15m, 1H, 2H, 4H, 8H (from 4H candles), 1D and 1W from the swing structure (LuxAlgo SMC, swing length 50) of every symbol with a signal
-          in the last 7 days. Every swing BOS or CHoCH starts a new leg. After a bullish break, a green fib runs from the lowest low between the broken
-          swing high and the break up to the highest high since (bullish retest after a Gold Buy). After a bearish break, a red fib runs from the
-          highest high between the broken swing low and the break down to the lowest low since (bearish retest after a Gold Sell). A fib goes once a
+          Fibs are drawn automatically on 5m, 15m, 1H, 2H, 4H, 8H (from 4H candles), 1D and 1W from the swing structure (LuxAlgo SMC, swing length 50) of every symbol the site covers
+          (the Symbols tab). Every swing BOS or CHoCH starts a new leg. After a bullish break, a green fib runs from the lowest low between the broken
+          swing high and the break up to the highest high since (bullish retest). After a bearish break, a red fib runs from the
+          highest high between the broken swing low and the break down to the lowest low since (bearish retest). A fib goes once a
           candle on its timeframe closes beyond either end, below its low or above its high, so usually only the latest leg&apos;s fib is left.
           1D and 1W levels are on a log scale and include 0.382. &quot;Forming&quot; means the leg is still running, so its far end can still move.
           You can also add a fib you drew yourself on 15m, 1H, 4H or 1D: copy the swing high and swing low it&apos;s anchored to (a 1D fib uses log
@@ -368,9 +200,7 @@ export function Fibs({ fmt, refresh }: { fmt: Fmt; refresh: number }) {
 // ─────────────────────────────── Telegram ───────────────────────────────
 
 interface AlertSettings {
-  goldNew: boolean; fibHit: boolean; structureNew: boolean; gold: boolean; goldStructure: boolean; fibTouch: boolean; fibStructure: boolean; trendChange: boolean; trendPotential: boolean;
-  trendTfs: string[]; fibTolerancePct: number; captureHealth: boolean; captureStaleMinutes: number; priceAlerts: boolean;
-  oscExtreme: boolean; oscLevel: number;
+  fibHit: boolean; fibTolerancePct: number; priceAlerts: boolean; oscExtreme: boolean; oscLevel: number;
 }
 interface TelegramInfo {
   status: { configured: boolean; bot: string | null; chatId: string | null; chatFromEnv: boolean; error: string | null };
@@ -379,21 +209,9 @@ interface TelegramInfo {
 }
 
 const TOGGLES: Array<[keyof AlertSettings, string]> = [
-  ["goldNew", "🔥❄️ New Gold Buy / Gold Sell on any timeframe (once each, only signals new in the latest upload)"],
-  ["structureNew", "📈📉 New BOS / CHoCH on any timeframe (once each, only signals new in the latest upload)"],
-  ["fibHit", "🟢🔴🟡 Price hits a fib level (any fib, any timeframe; checked every 15 minutes)"],
+  ["fibHit", "🟢🔴 Price hits a fib level (any fib, any timeframe; checked every 15 minutes)"],
   ["oscExtreme", "🌡️🧊 Prime Oscillator above +level or below -level on 1H, 2H, 4H or 1D (checked after each candle close)"],
   ["priceAlerts", "⏰ My alerts (set on the My alerts tab): one message each when price reaches the level"],
-  ["captureHealth", "🩺 Capture problems: a chart failed or read far fewer signals than usual, or no upload for a while"],
-];
-// Older one-message-per-event alerts, off since the digest replaced them
-const OLD_TOGGLES: Array<[keyof AlertSettings, string]> = [
-  ["fibStructure", "💥 Gold → fib touch → BOS/CHoCH (strongest)"],
-  ["fibTouch", "🎯 Gold → price at a matching fib"],
-  ["goldStructure", "✅ Gold → same-direction BOS/CHoCH"],
-  ["trendPotential", "⚠️ Potential trend change"],
-  ["trendChange", "Trend flipped up or down"],
-  ["gold", "Every new Gold signal, one message each"],
 ];
 
 export function Alerts({ fmt }: { fmt: Fmt }) {
@@ -443,23 +261,10 @@ export function Alerts({ fmt }: { fmt: Fmt }) {
           <div key={k}><label><input type="checkbox" checked={info.settings[k] as boolean} onChange={(e) => save({ [k]: e.target.checked })} /> {label}</label></div>
         ))}
         <div className="small muted" style={{ marginTop: 6 }}>
-          Gold, BOS/CHoCH, Prime Oscillator and fib hits come as one message per check, with a block for each symbol that has something new. The block also
-          repeats the symbol&apos;s latest Gold and BOS/CHoCH signal on each timeframe and its latest fib hit, so you keep the picture until something replaces it. 🆕 marks what&apos;s new.
-          🟢 bullish fib retest · 🔴 bearish fib retest · 🟡 the fib hit lines up with a Gold signal in the same direction that&apos;s still in its window. 🌡️ oscillator above +level (overbought) · 🧊 below -level (oversold), listed while it stays there.
+          Prime Oscillator and fib hits come as one message per check, with a block for each symbol that has something new. The block also
+          repeats the symbol&apos;s latest fib hit on each timeframe, so you keep the picture until something replaces it. 🆕 marks what&apos;s new.
+          🟢 bullish fib retest · 🔴 bearish fib retest · 🌡️ oscillator above +level (overbought) · 🧊 below -level (oversold), listed while it stays there.
         </div>
-        <details style={{ marginTop: 8 }}>
-          <summary className="small muted">Older alerts</summary>
-          {OLD_TOGGLES.map(([k, label]) => (
-            <div key={k}><label><input type="checkbox" checked={info.settings[k] as boolean} onChange={(e) => save({ [k]: e.target.checked })} /> {label}</label></div>
-          ))}
-          <div className="row small" style={{ marginTop: 8 }}>
-            <span>Trend alerts for</span>
-            {TREND_TFS.map((tf) => (
-              <label key={tf}><input type="checkbox" checked={info.settings.trendTfs.includes(tf)}
-                onChange={(e) => save({ trendTfs: e.target.checked ? [...info.settings.trendTfs, tf] : info.settings.trendTfs.filter((x) => x !== tf) })} /> {tfLabel(tf)}</label>
-            ))}
-          </div>
-        </details>
         <div className="row small" style={{ marginTop: 8 }}>
           <label>Prime Oscillator level&nbsp;±
             <input type="number" step="1" min="1" max="104" style={{ width: 60 }} defaultValue={info.settings.oscLevel}
