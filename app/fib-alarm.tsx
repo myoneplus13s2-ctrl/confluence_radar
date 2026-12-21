@@ -29,7 +29,7 @@ export interface AlarmSettings {
   volume: number; // 0..1
   sounds: Record<Kind, string>;
   notify: boolean;
-  only: "all" | "gold"; // ring for every hit, or only Gold + fib confluences
+  only: "all" | "gold"; // no longer used: every fib hit rings (Gold was removed)
 }
 
 const DEFAULT_ALARM: AlarmSettings = { on: false, volume: 0.7, sounds: { bull: "rise", bear: "fall", gold: "bell", custom: "alarm" }, notify: false, only: "all" };
@@ -238,9 +238,9 @@ export function FibAlarm({ alarm, setAlarm, onHits }: { alarm: AlarmSettings; se
     lastId.current = Math.max(lastId.current, ...rows.map((r) => r.id));
     saveSeen();
     onHits();
-    const hits = rows.filter((r) => r.active && !QUIET_FIB_TFS.includes(r.tf) && (alarm.only === "all" || r.confluence));
+    const hits = rows.filter((r) => r.active && !QUIET_FIB_TFS.includes(r.tf));  // every fib hit rings (the Gold-only option was removed)
     await ring(hits.map((h) => ({ key: `h${h.id}`, kind: hitKind(h), text: hitText(h) })), hits.length === 1 ? "Fib hit" : `${hits.length} fib hits`);
-  }, [alarm.only, onHits, ring]);
+  }, [onHits, ring]);
 
   const pollAlerts = useCallback(async () => {
     if (lastAlert.current == null) {
@@ -380,13 +380,9 @@ export function FibHits({ fmt, refresh, alarm, setAlarm }: { fmt: Fmt; refresh: 
         </div>
         <div className="row">
           <label><input type="checkbox" checked={alarm.on} onChange={(e) => { setAlarm({ on: e.target.checked }); if (e.target.checked) audio(); }} /> Alarm on</label>
-          <select value={alarm.only} onChange={(e) => setAlarm({ only: e.target.value as AlarmSettings["only"] })}>
-            <option value="all">Ring for every fib hit</option>
-            <option value="gold">Ring only for Gold + fib confluences</option>
-          </select>
           <label className="small">Volume <input type="range" min="0" max="1" step="0.05" value={alarm.volume} onChange={(e) => setAlarm({ volume: Number(e.target.value) })} /></label>
         </div>
-        {(["bull", "bear", "gold", "custom"] as Kind[]).map((k) => (
+        {(["bull", "bear", "custom"] as Kind[]).map((k) => (
           <div key={k} className="row" style={{ marginTop: 8 }}>
             <span className={`hit-pill hit-${k}`}>{KIND_LABEL[k]}</span>
             <select value={alarm.sounds[k]} onChange={(e) => setAlarm({ sounds: { ...alarm.sounds, [k]: e.target.value } })}>
@@ -414,7 +410,6 @@ export function FibHits({ fmt, refresh, alarm, setAlarm }: { fmt: Fmt; refresh: 
           </select>
           <select value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="">All hits</option>
-            <option value="gold">🟡 Gold + fib confluence</option>
             <option value="bull">🟢 Bullish retest</option>
             <option value="bear">🔴 Bearish retest</option>
           </select>

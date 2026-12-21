@@ -264,5 +264,14 @@ async function migrate(s: postgres.Sql) {
     DELETE FROM trends WHERE symbol = 'ONDUSDT.P';
     DELETE FROM fibs WHERE symbol = 'ONDUSDT.P';
     DELETE FROM fib_runs WHERE symbol = 'ONDUSDT.P';
+    -- 2026-12-21: only the Prime Oscillator and the fibs are kept, and the oscillator level goes from ±80 to ±70.
+    -- Set the saved level to 70 once (it can still be changed on the Telegram tab afterwards), and close the runs
+    -- found at the old level so they're worked out again at the new one on the next check.
+    UPDATE settings SET value = value || '{"oscLevel": 70}'::jsonb
+    WHERE key = 'alerts' AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'osc_level_70');
+    UPDATE osc_signals SET ended_t = now(), sent = true
+    WHERE ended_t IS NULL AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'osc_level_70');
+    DELETE FROM osc_readings WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = 'osc_level_70');
+    INSERT INTO settings (key, value) VALUES ('osc_level_70', 'true') ON CONFLICT DO NOTHING;
   `);
 }

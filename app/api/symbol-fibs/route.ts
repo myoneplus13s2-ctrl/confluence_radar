@@ -2,29 +2,19 @@ import { NextResponse } from "next/server";
 import { cached } from "@/lib/cache";
 import { db } from "@/lib/db";
 import { fibLevels, type Fib } from "@/lib/fibs";
-import { GOLD_WINDOW_DAYS } from "@/lib/signals";
 import { fail } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Per symbol: its latest Gold signal on each timeframe (with whether it's still inside its window), and every
- * active fib with each level marked as already hit (when) or still waiting. Used by the Signals tab to order
- * symbols and show their fibs.
+ * Per symbol: every active fib with each level marked as already hit (when) or still waiting. Used by the Symbols,
+ * Watchlist and Prime Osc tabs.
  */
 export async function GET() {
   try {
     return NextResponse.json(await cached(["symbol-fibs"], async () => {
       const sql = await db();
-      const windowCase = sql.unsafe(
-        "CASE tf " + Object.entries(GOLD_WINDOW_DAYS).map(([tf, d]) => `WHEN '${tf}' THEN interval '${d} days'`).join(" ") + " END",
-      );
-      const [gold, fibs, hits] = await Promise.all([
-        sql`
-          SELECT DISTINCT ON (symbol, tf) id, symbol, tf, code, direction, signal_time,
-            signal_time + ${windowCase} > now() AS live
-          FROM signals WHERE family = 'gold' AND tf IN ${sql(Object.keys(GOLD_WINDOW_DAYS))}
-          ORDER BY symbol, tf, signal_time DESC`,
+      const [fibs, hits] = await Promise.all([
         sql`
           SELECT f.id, f.symbol, f.tf, f.direction, f.high, f.low, f.source, f.forming, f.note, t.price
           FROM fibs f LEFT JOIN trends t ON t.symbol = f.symbol AND t.tf = '15m'
@@ -37,13 +27,12 @@ export async function GET() {
       const hitAt = new Map<string, string>();
       for (const h of hits) hitAt.set(`${h.fib_id}|${h.ratio}|${Number(h.level)}`, new Date(h.hit_at).toISOString());
 
-      const out = new Map<string, { symbol: string; gold: unknown[]; fibs: unknown[] }>();
+      const out = new Map<string, { symbol: string; fibs: unknown[] }>();
       const entry = (symbol: string) => {
         let e = out.get(symbol);
-        if (!e) out.set(symbol, (e = { symbol, gold: [], fibs: [] }));
+        if (!e) out.set(symbol, (e = { symbol, fibs: [] }));
         return e;
       };
-      for (const g of gold) entry(g.symbol).gold.push(g);
       for (const f of fibs as unknown as Array<Fib & { note: string | null; price: number | null }>) {
         const levels = fibLevels(f).map((l) => ({
           ratio: l.ratio,
