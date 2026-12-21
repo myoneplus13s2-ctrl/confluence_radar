@@ -6,7 +6,7 @@
 // chart once a few hundred candles of history are in.
 import type { Candle } from "./trend";
 
-export const OSC_TFS = ["1h", "2h", "4h", "1D"];
+export const OSC_TFS = ["1h", "2h", "4h", "8h", "1D"]; // 8H is built from 4H candles (Bitget has no 8H)
 export const OSC_LEN = 14;
 export const OSC_SMOOTH = 3;
 export const OSC_GAIN = 1.1;

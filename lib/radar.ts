@@ -84,7 +84,7 @@ async function runTick(sql: postgres.Sql, opts: TickOptions): Promise<TickSummar
   const trendSymbols = trendsFresh ? symbols.filter((s) => !hasTrend.has(s)) : symbols;
   for (const s of trendSymbols) for (const tf of TREND_TFS) planCandles(s, tf, 300);
   for (const [s, tf] of due) planCandles(s, tf === "8h" ? "4h" : tf === "1W" ? "1D" : tf, 1000);
-  for (const [s, tf] of osc.due) planCandles(s, tf, 1000);
+  for (const [s, tf] of osc.due) planCandles(s, tf === "8h" ? "4h" : tf, 1000);
 
   const trendRows: Array<Record<string, unknown>> = [];
   await pool(trendSymbols.flatMap((s) => TREND_TFS.map((tf) => [s, tf] as const)), 4, async ([symbol, tf]) => {
@@ -195,7 +195,7 @@ async function runTick(sql: postgres.Sql, opts: TickOptions): Promise<TickSummar
     }
   });
 
-  // ── Prime Oscillator above +level / below -level on 1H, 2H, 4H, 1D ──
+  // ── Prime Oscillator above +level / below -level on 1H, 2H, 4H, 8H, 1D ──
   try {
     oscChecked = await checkOscillator(sql, symbols, settings.oscLevel, errors, osc);
   } catch (e) {

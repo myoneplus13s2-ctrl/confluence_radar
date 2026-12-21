@@ -8,7 +8,7 @@ export interface AlertSettings {
   fibHit: boolean; // digest: price reaching any fib level
   fibTolerancePct: number; // how close counts as touching a fib level
   priceAlerts: boolean; // the user's own price alerts, one message each
-  oscExtreme: boolean; // digest: Prime Oscillator above +oscLevel or below -oscLevel on 1H/2H/4H/1D
+  oscExtreme: boolean; // digest: Prime Oscillator above +oscLevel or below -oscLevel on 1H/2H/4H/8H/1D
   oscLevel: number;
 }
 
