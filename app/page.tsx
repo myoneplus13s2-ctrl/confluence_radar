@@ -70,9 +70,9 @@ function fmtPrice(p: number | null | undefined): string {
   return String(Number(p.toFixed(abs >= 1000 ? 1 : abs >= 1 ? 4 : abs >= 0.01 ? 6 : 8)));
 }
 
-// Which board column each fib timeframe goes in.
-const FIB_COLUMN: Record<string, string> = { "5m": "15m", "15m": "15m", "1h": "1h", "2h": "1h", "4h": "4h", "8h": "4h", "1D": "1D", "1W": "1D" };
-const FIB_COLUMNS = ["15m", "1h", "4h", "1D"];
+// Which board column each fib timeframe goes in. 5m and 15m fibs aren't shown on the boards (Fibs and Fib hits tabs only).
+const FIB_COLUMN: Record<string, string> = { "1h": "1h", "2h": "1h", "4h": "4h", "8h": "8h", "1D": "1D", "1W": "1D" };
+const FIB_COLUMNS = ["1h", "4h", "8h", "1D"];
 
 /** Fibs for one column, each level marked hit (✅) or waiting (⏳). */
 function CellFibs({ fibs, fmt }: { fibs: SymbolFibs["fibs"]; fmt: (s: string) => string }) {
@@ -160,8 +160,8 @@ function openRuns(osc: OscData | null) {
 }
 
 function boardNote(level: number, showFibs: boolean) {
-  return " Prime Oscillator at the last closed candle on 1H, 2H (in the 1H column), 4H and 1D; 🌡️/🧊 = above +" + level + " / below -" + level + "." +
-    (showFibs ? " Fibs sit in their column: 5m/15m → 15m, 1H/2H → 1H, 4H/8H → 4H, 1D/1W → 1D. ✅ = level already hit, ⏳ = waiting, with the distance from the price now." : "");
+  return " Prime Oscillator at the last closed candle on 1H, 2H (in the 1H column), 4H, 8H and 1D; 🌡️/🧊 = above +" + level + " / below -" + level + "." +
+    (showFibs ? " Fibs sit in their column: 1H/2H → 1H, 4H → 4H, 8H → 8H, 1D/1W → 1D. ✅ = level already hit, ⏳ = waiting, with the distance from the price now." : "");
 }
 
 /** Every symbol the site covers. */
@@ -239,9 +239,9 @@ interface OscData {
   readings: Array<{ symbol: string; tf: string; candle_t: string; value: number; prev_value: number | null }>;
   signals: OscSignal[];
 }
-const OSC_TFS = ["1h", "2h", "4h", "1D"];
+const OSC_TFS = ["1h", "2h", "4h", "8h", "1D"];
 // Which Symbols-tab column each oscillator timeframe goes in (2H sits with 1H, like its fibs).
-const OSC_COLUMN: Record<string, string> = { "1h": "1h", "2h": "1h", "4h": "4h", "1D": "1D" };
+const OSC_COLUMN: Record<string, string> = { "1h": "1h", "2h": "1h", "4h": "4h", "8h": "8h", "1D": "1D" };
 const OSC_FIB_TFS = ["1h", "2h", "4h", "8h", "1D", "1W"];
 const signed = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v)}`;
 
@@ -277,7 +277,7 @@ function PrimeOsc({ fmt, refresh }: { fmt: (s: string) => string; refresh: numbe
   const [days, setDays] = useState(0);
   const [n, setN] = useState(0);
   useEffect(() => {
-    setTfs(load("osc.tfs", OSC_TFS));
+    setTfs(load("osc.tfs2", OSC_TFS)); // a new key, so 8H shows for everyone once
     setSide(load("osc.side", "all"));
     setDays(load("osc.days", 0));
   }, []);
@@ -306,7 +306,7 @@ function PrimeOsc({ fmt, refresh }: { fmt: (s: string) => string; refresh: numbe
     <>
       <div className="panel row">
         <input type="text" placeholder="Filter symbols" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Chips options={OSC_TFS} value={tfs} onChange={(v) => { setTfs(v); save("osc.tfs", v); }} render={tfLabel} />
+        <Chips options={OSC_TFS} value={tfs} onChange={(v) => { setTfs(v); save("osc.tfs2", v); }} render={tfLabel} />
         <select value={side} onChange={(e) => { const v = e.target.value as "all" | "ob" | "os"; setSide(v); save("osc.side", v); }}>
           <option value="all">Above +{level} and below -{level}</option>
           <option value="ob">🌡️ Above +{level} only</option>
@@ -393,7 +393,7 @@ async function sendJson<T>(url: string, method: string, body?: unknown): Promise
 
 interface WatchItem { symbol: string; added_at: string }
 
-/** The board for the symbols the user added: the Prime Oscillator on 1H, 2H, 4H and 1D at all times, and the fibs. */
+/** The board for the symbols the user added: the Prime Oscillator on 1H, 2H, 4H, 8H and 1D at all times, and the fibs. */
 function Watchlist({ fmt, refresh }: { fmt: (s: string) => string; refresh: number }) {
   const [list, setList] = useState<WatchItem[] | null>(null);
   const [known, setKnown] = useState<string[]>([]);

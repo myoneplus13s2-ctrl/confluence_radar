@@ -210,7 +210,7 @@ interface TelegramInfo {
 
 const TOGGLES: Array<[keyof AlertSettings, string]> = [
   ["fibHit", "🟢🔴 Price hits a fib level (any fib, any timeframe; checked every 15 minutes)"],
-  ["oscExtreme", "🌡️🧊 Prime Oscillator above +level or below -level on 1H, 2H, 4H or 1D (checked after each candle close)"],
+  ["oscExtreme", "🌡️🧊 Prime Oscillator above +level or below -level on 1H, 2H, 4H, 8H or 1D (checked after each candle close)"],
   ["priceAlerts", "⏰ My alerts (set on the My alerts tab): one message each when price reaches the level"],
 ];
 

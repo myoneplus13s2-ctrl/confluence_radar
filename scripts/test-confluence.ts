@@ -317,18 +317,18 @@ async function e2e() {
     sent.length = 0;
     sum = await tick(s);
     assert.deepEqual(sum.errors, []);
-    assert.equal(sum.oscChecked, 4);
+    assert.equal(sum.oscChecked, 5);
     assert.equal((await s`SELECT count(*)::int AS n FROM osc_signals`)[0].n, 0);
     // A rally: overbought on every timeframe. The runs that started after the last reading are new.
     rally = 12;
     await nextClose();
     sum = await tick(s);
-    assert.equal(sum.oscChecked, 4);
+    assert.equal(sum.oscChecked, 5);
     const osc = await s`SELECT tf, side, ended_t, last_value FROM osc_signals ORDER BY tf`;
-    assert.deepEqual(osc.map((o) => `${o.tf} ${o.side}`), ["1D ob", "1h ob", "2h ob", "4h ob"]);
+    assert.deepEqual(osc.map((o) => `${o.tf} ${o.side}`), ["1D ob", "1h ob", "2h ob", "4h ob", "8h ob"]);
     assert.ok(osc.every((o) => !o.ended_t && o.last_value > 70));
     assert.equal(sent.length, 1);
-    assert.match(sent[0], /^<b>TEST<\/b>\n<tg-spoiler>🌡️ Prime Osc above \+70 - 1H \+\d+ 🆕, 2H \+\d+ 🆕, 4H \+\d+, 1D \+\d+<\/tg-spoiler>$/);
+    assert.match(sent[0], /^<b>TEST<\/b>\n<tg-spoiler>🌡️ Prime Osc above \+70 - 1H \+\d+ 🆕, 2H \+\d+ 🆕, 4H \+\d+, 8H \+\d+( 🆕)?, 1D \+\d+<\/tg-spoiler>$/);
     sent.length = 0;
     sum = await tick(s);
     assert.equal(sum.oscChecked, 0); // not redone before the next candle closes
@@ -337,7 +337,7 @@ async function e2e() {
     rally = 0;
     await nextClose();
     sum = await tick(s);
-    assert.equal(sum.oscChecked, 4);
+    assert.equal(sum.oscChecked, 5);
     assert.equal((await s`SELECT count(*)::int AS n FROM osc_signals WHERE ended_t IS NULL`)[0].n, 0);
     assert.equal(sent.length, 0);
     globalThis.fetch = fakeFetch;

@@ -1,6 +1,7 @@
-// The periodic check's Prime Oscillator step: after each new candle close on 1H, 2H, 4H and 1D, works out the
+// The periodic check's Prime Oscillator step: after each new candle close on 1H, 2H, 4H, 8H and 1D, works out the
 // oscillator from Bitget candles, saves its value, and keeps a row per run of candles above +level or below -level.
 import type postgres from "postgres";
+import { eightHourFrom4h } from "./candle-store";
 import { historyPage, recentCandles, TF_MS } from "./market";
 import { extremeRun, OSC_TFS, primeOscillator } from "./prime-osc";
 import type { Candle } from "./trend";
@@ -15,8 +16,15 @@ async function pool<T>(items: T[], size: number, fn: (item: T) => Promise<void>)
   }));
 }
 
-/** Candles for the oscillator, oldest first, the last one still forming. Bitget serves about 90 daily candles per call, so 1D pages back further. */
+/** Closed candles for the oscillator, oldest first. Bitget serves about 90 daily candles per call, so 1D pages back
+ * further. 8H is built from 4H candles (00, 08 and 16 UTC, as TradingView draws Bitget's 8H). */
 async function oscCandles(symbol: string, tf: string): Promise<Candle[]> {
+  if (tf === "8h") return eightHourFrom4h(await recentCandles(symbol, "4h", 1000)); // only finished 8H candles
+  return (await openOscCandles(symbol, tf)).slice(0, -1); // closed candles only, as the chart shows them once the bar ends
+}
+
+/** As Bitget serves them, the last one still forming. */
+async function openOscCandles(symbol: string, tf: string): Promise<Candle[]> {
   const got = await recentCandles(symbol, tf, 1000);
   if (tf !== "1D" || !got.length) return got;
   for (let page = 0; page < 4 && got.length < 450; page++) {
@@ -50,7 +58,7 @@ export async function checkOscillator(sql: postgres.Sql, symbols: string[], leve
   await pool(due, 4, async ([symbol, tf]) => {
     let candles: Candle[];
     try {
-      candles = (await oscCandles(symbol, tf)).slice(0, -1); // closed candles only, as the chart shows them once the bar ends
+      candles = await oscCandles(symbol, tf);
     } catch (e) {
       errors.push(e instanceof Error ? e.message : String(e));
       return;

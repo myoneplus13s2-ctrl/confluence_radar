@@ -1,5 +1,5 @@
 // What goes to Telegram: every fib level price reaches and the Prime Oscillator going beyond ±level (70 by default)
-// on 1H/2H/4H/1D, checked on each run, sent as one message with a block per symbol. Each block also repeats the
+// on 1H/2H/4H/8H/1D, checked on each run, sent as one message with a block per symbol. Each block also repeats the
 // symbol's latest fib hit on every timeframe, so the earlier picture stays visible until something replaces it.
 import type postgres from "postgres";
 import { QUIET_FIB_TFS } from "./autofib";
