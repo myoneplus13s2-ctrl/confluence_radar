@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Fib levels price reached, newest first: ?days=3 (default), or ?after=<id> for only the ones newer than that id.
- * (No Gold confluence any more: the Gold signals were removed at the owner's request.)
+ * `confluence` = the Prime Oscillator was beyond its level when the hit was found (red fib with it above +level, green
+ * fib with it below -level, fibs on 1H and up); `osc_note` says which timeframes, e.g. "1H +78, 4H +72".
  */
 export async function GET(req: Request) {
   try {
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
       const sql = await db();
       const rows = await sql`
         SELECT h.id, h.symbol, h.tf, h.direction, h.ratio, h.level, h.hit_at, h.detected_at,
-          f.high, f.low, f.source, f.forming, f.active, t.price
+          h.confluence, h.osc_note, f.high, f.low, f.source, f.forming, f.active, t.price
         FROM level_hits h JOIN fibs f ON f.id = h.fib_id
         LEFT JOIN trends t ON t.symbol = h.symbol AND t.tf = '15m'
         WHERE ${after ? sql`h.id > ${after}` : sql`h.hit_at > now() - make_interval(days => ${days})`}

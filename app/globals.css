@@ -86,14 +86,14 @@ details summary { cursor: pointer; }
   input[type=text] { min-width: 0; width: 100%; }
 }
 
-/* Fib hits: green = bullish retest, red = bearish retest, gold = Gold + fib confluence */
+/* Fib hits: green = bullish retest, red = bearish retest, yellow = fib + Prime Osc confluence */
 .hit-row.hit-bull td { background: rgba(34, 197, 94, 0.12); }
 .hit-row.hit-bear td { background: rgba(239, 68, 68, 0.12); }
-.hit-row.hit-gold td { background: rgba(250, 204, 21, 0.16); }
+.hit-row.hit-osc td { background: rgba(250, 204, 21, 0.16); }
 .hit-pill { display: inline-block; min-width: 230px; border-radius: 6px; padding: 4px 10px; font-weight: 600; font-size: 13px; }
 .hit-bull { --tint: rgba(34, 197, 94, 0.18); --edge: rgba(34, 197, 94, 0.5); --ink: var(--bull); }
 .hit-bear { --tint: rgba(239, 68, 68, 0.18); --edge: rgba(239, 68, 68, 0.5); --ink: var(--bear); }
-.hit-gold { --tint: rgba(250, 204, 21, 0.2); --edge: rgba(250, 204, 21, 0.6); --ink: var(--gold); }
+.hit-osc { --tint: rgba(250, 204, 21, 0.2); --edge: rgba(250, 204, 21, 0.6); --ink: var(--gold); }
 .hit-custom { --tint: rgba(56, 189, 248, 0.18); --edge: rgba(56, 189, 248, 0.55); --ink: var(--accent); }
 .hit-pill, .toast { background: linear-gradient(var(--tint), var(--tint)), var(--panel); color: var(--ink); border: 1px solid var(--edge); }
 .alarm-chip.on { border-color: var(--gold); color: var(--gold); }

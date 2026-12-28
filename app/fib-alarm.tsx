@@ -10,11 +10,12 @@ import { getJson } from "./ui";
 // to a system notification, and plays the blocked ring on the next click.
 
 type Fmt = (s: string) => string;
-export type Kind = "bull" | "bear" | "custom";
+export type Kind = "bull" | "bear" | "osc" | "custom";
 
 export interface LevelHit {
   id: number; symbol: string; tf: string; direction: "bull" | "bear"; ratio: number; level: number; hit_at: string; detected_at: string;
   high: number; low: number; source: "manual" | "auto"; forming: boolean; active: boolean; price: number | null;
+  confluence: boolean; osc_note: string | null; // the Prime Oscillator backs it (see /api/level-hits)
 }
 
 /** One of the user's own price alerts (see /api/price-alerts). */
@@ -31,7 +32,7 @@ export interface AlarmSettings {
   notify: boolean;
 }
 
-const DEFAULT_ALARM: AlarmSettings = { on: false, volume: 0.7, sounds: { bull: "rise", bear: "fall", custom: "alarm" }, notify: false };
+const DEFAULT_ALARM: AlarmSettings = { on: false, volume: 0.7, sounds: { bull: "rise", bear: "fall", osc: "bell", custom: "alarm" }, notify: false };
 
 type Note = [freq: number, start: number, dur: number, wave: OscillatorType];
 // Synthesised tones, plus sound files the owner added (in public/sounds)
@@ -136,10 +137,10 @@ export async function playSound(name: string, volume: number): Promise<boolean> 
 }
 
 export const KIND_LABEL: Record<Kind, string> = {
-  bull: "Green fib (bullish retest)", bear: "Red fib (bearish retest)", custom: "⏰ My alerts",
+  bull: "Green fib (bullish retest)", bear: "Red fib (bearish retest)", osc: "🟡 Fib + Prime Osc confluence", custom: "⏰ My alerts",
 };
 
-export const hitKind = (h: Pick<LevelHit, "direction">): Kind => h.direction;
+export const hitKind = (h: Pick<LevelHit, "direction" | "confluence">): Kind => (h.confluence ? "osc" : h.direction);
 const tfLabel = (tf: string) => tf.replace(/h$/, "H");
 const short = (s: string) => s.replace(/USDT\.P$/, "");
 
@@ -150,7 +151,8 @@ export function price(p: number | null | undefined): string {
 }
 
 export const hitText = (h: LevelHit) =>
-  `${short(h.symbol)} · ${tfLabel(h.tf)} ${h.direction === "bull" ? "green" : "red"} fib ${h.ratio} hit at ${price(h.level)}`;
+  `${short(h.symbol)} · ${tfLabel(h.tf)} ${h.direction === "bull" ? "green" : "red"} fib ${h.ratio} hit at ${price(h.level)}` +
+  (h.confluence ? ` · Prime Osc ${h.osc_note}` : "");
 
 export const alertText = (a: PriceAlertRow) =>
   `⏰ ${short(a.symbol)} ${a.direction === "down" ? "fell to" : a.direction === "up" ? "rose to" : "reached"} ${price(a.level)}` +
@@ -206,7 +208,7 @@ export function FibAlarm({ alarm, setAlarm, onHits }: { alarm: AlarmSettings; se
   const ring = useCallback(async (items: Toast[], title: string) => {
     if (!alarm.on || !items.length) return;
     setToasts((t) => [...items, ...t.filter((x) => !items.some((i) => i.key === x.key))].slice(0, 8));
-    const kind = (["custom", "bull", "bear"] as Kind[]).find((k) => items.some((i) => i.kind === k))!;
+    const kind = (["custom", "osc", "bull", "bear"] as Kind[]).find((k) => items.some((i) => i.kind === k))!;
     const played = await playSound(alarm.sounds[kind], alarm.volume);
     if (!played) pending.current = kind;
     setArmed(played);
@@ -380,7 +382,7 @@ export function FibHits({ fmt, refresh, alarm, setAlarm }: { fmt: Fmt; refresh: 
           <label><input type="checkbox" checked={alarm.on} onChange={(e) => { setAlarm({ on: e.target.checked }); if (e.target.checked) audio(); }} /> Alarm on</label>
           <label className="small">Volume <input type="range" min="0" max="1" step="0.05" value={alarm.volume} onChange={(e) => setAlarm({ volume: Number(e.target.value) })} /></label>
         </div>
-        {(["bull", "bear", "custom"] as Kind[]).map((k) => (
+        {(["bull", "bear", "osc", "custom"] as Kind[]).map((k) => (
           <div key={k} className="row" style={{ marginTop: 8 }}>
             <span className={`hit-pill hit-${k}`}>{KIND_LABEL[k]}</span>
             <select value={alarm.sounds[k]} onChange={(e) => setAlarm({ sounds: { ...alarm.sounds, [k]: e.target.value } })}>
@@ -408,6 +410,7 @@ export function FibHits({ fmt, refresh, alarm, setAlarm }: { fmt: Fmt; refresh: 
           </select>
           <select value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="">All hits</option>
+            <option value="osc">🟡 Fib + Prime Osc confluence</option>
             <option value="bull">🟢 Bullish retest</option>
             <option value="bear">🔴 Bearish retest</option>
           </select>
@@ -429,7 +432,7 @@ export function FibHits({ fmt, refresh, alarm, setAlarm }: { fmt: Fmt; refresh: 
                     <td className="nowrap">
                       {tfLabel(h.tf)} {h.direction === "bull" ? "green" : "red"} fib
                       <div className="small muted">
-                        {h.direction === "bull" ? "bullish retest" : "bearish retest"}
+                        {h.confluence ? `Prime Osc ${h.direction === "bull" ? "oversold" : "overbought"}: ${h.osc_note}` : h.direction === "bull" ? "bullish retest" : "bearish retest"}
                         {h.forming ? " · leg forming" : ""}{h.active ? "" : " · fib since broken"}
                       </div>
                     </td>
