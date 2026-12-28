@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Confluence Radar",
-  description: "TradingView screener signals, stored and filtered, with Gold → BOS/CHoCH tracking.",
+  description: "Prime Oscillator levels and fib hits for Bitget perpetuals.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

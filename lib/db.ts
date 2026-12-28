@@ -273,5 +273,11 @@ async function migrate(s: postgres.Sql) {
     WHERE ended_t IS NULL AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'osc_level_70');
     DELETE FROM osc_readings WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = 'osc_level_70');
     INSERT INTO settings (key, value) VALUES ('osc_level_70', 'true') ON CONFLICT DO NOTHING;
+    -- 2026-12-28: a fib hit's confluence now means the Prime Oscillator was beyond its level (red fib with it above
+    -- +level, green fib with it below -level, fibs on 1H and up), not a Gold signal. osc_note says which timeframes,
+    -- e.g. "1H +78, 4H +72". The old Gold confluences are cleared once.
+    ALTER TABLE level_hits ADD COLUMN IF NOT EXISTS osc_note TEXT;
+    UPDATE level_hits SET confluence = false WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = 'confluence_osc');
+    INSERT INTO settings (key, value) VALUES ('confluence_osc', 'true') ON CONFLICT DO NOTHING;
   `);
 }

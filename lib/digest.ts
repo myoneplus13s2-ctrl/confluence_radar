@@ -1,4 +1,4 @@
-// What goes to Telegram: every fib level price reaches and the Prime Oscillator going beyond ±level (70 by default)
+// What goes to Telegram: every fib level price reaches (🟡 when it lines up with the Prime Oscillator, see oscConfluence) and the Prime Oscillator going beyond ±level (70 by default)
 // on 1H/2H/4H/8H/1D, checked on each run, sent as one message with a block per symbol. Each block also repeats the
 // symbol's latest fib hit on every timeframe, so the earlier picture stays visible until something replaces it.
 import type postgres from "postgres";
@@ -24,6 +24,23 @@ async function pool<T>(items: T[], size: number, fn: (item: T) => Promise<void>)
   }));
 }
 
+const SIDE_FOR: Record<string, "ob" | "os"> = { bear: "ob", bull: "os" };
+
+/**
+ * Which Prime Oscillator timeframes back a fib hit right now: a red (bearish) fib with the oscillator above +level, a
+ * green (bullish) fib with it below -level, on any oscillator timeframe (1H, 2H, 4H, 8H, 1D). Only fibs on 1H and up
+ * count. Returns e.g. "1H +78, 4H +72", or null for no confluence. Uses the oscillator runs open now, so run it after
+ * the oscillator step of the check.
+ */
+async function oscConfluence(sql: postgres.Sql): Promise<(symbol: string, tf: string, direction: string) => string | null> {
+  const open = (await sql`SELECT symbol, tf, side, last_value FROM osc_signals WHERE ended_t IS NULL`) as unknown as Osc[];
+  return (symbol, tf, direction) => {
+    if (QUIET_FIB_TFS.includes(tf)) return null; // 5m and 15m fibs never count
+    const runs = open.filter((o) => o.symbol === symbol && o.side === SIDE_FOR[direction]).sort((a, b) => tfSort(a.tf, b.tf));
+    return runs.length ? runs.map((o) => `${tfLabel(o.tf)} ${o.last_value > 0 ? "+" : ""}${Math.round(o.last_value)}`).join(", ") : null;
+  };
+}
+
 /**
  * Records every fib level a 15m candle has reached since the last run, once per level. Only candles after the fib's
  * far end count (an auto fib's levels exist from the candle after its swing high or low). Returns how many are new.
@@ -36,6 +53,7 @@ export async function findLevelHits(sql: postgres.Sql, tolerancePct: number, err
   // Overlap one candle with the last run. The very first run only records what's already been hit, without alerts.
   const from = Math.max(last ?? 0, Date.now() - 2 * 3600_000) - 15 * 60_000;
   const started = Date.now();
+  const confluence = await oscConfluence(sql);
   const bySymbol = new Map<string, typeof fibs>();
   for (const f of fibs) bySymbol.set(f.symbol, [...(bySymbol.get(f.symbol) ?? []), f]);
   const rows: Array<Record<string, unknown>> = [];
@@ -56,9 +74,10 @@ export async function findLevelHits(sql: postgres.Sql, tolerancePct: number, err
         const tol = (lv.price * tolerancePct) / 100;
         const c = candles.find((k) => k.t >= drawnAt && k.l <= lv.price + tol && k.h >= lv.price - tol);
         if (!c) continue;
+        const note = confluence(symbol, f.tf, f.direction);
         rows.push({
           fib_id: f.id, symbol, tf: f.tf, direction: f.direction, ratio: lv.ratio, level: Number(lv.price.toPrecision(10)),
-          hit_at: new Date(c.t), confluence: false, sent: last == null || QUIET_FIB_TFS.includes(f.tf),
+          hit_at: new Date(c.t), confluence: note != null, osc_note: note, sent: last == null || QUIET_FIB_TFS.includes(f.tf),
         });
       }
     }
@@ -67,7 +86,7 @@ export async function findLevelHits(sql: postgres.Sql, tolerancePct: number, err
   let found = 0;
   for (let i = 0; i < rows.length; i += 1000) {
     found += (await sql`
-      INSERT INTO level_hits ${sql(rows.slice(i, i + 1000) as never, "fib_id", "symbol", "tf", "direction", "ratio", "level", "hit_at", "confluence", "sent")}
+      INSERT INTO level_hits ${sql(rows.slice(i, i + 1000) as never, "fib_id", "symbol", "tf", "direction", "ratio", "level", "hit_at", "confluence", "osc_note", "sent")}
       ON CONFLICT (fib_id, ratio, level) DO NOTHING RETURNING id`).length;
   }
   await sql`
@@ -77,7 +96,10 @@ export async function findLevelHits(sql: postgres.Sql, tolerancePct: number, err
 }
 
 interface Osc { id: number; symbol: string; tf: string; side: "ob" | "os"; last_value: number }
-interface Hit { id: number; symbol: string; tf: string; direction: string; ratio: number; level: number; hit_at: Date }
+interface Hit {
+  id: number; symbol: string; tf: string; direction: string; ratio: number; level: number; hit_at: Date;
+  confluence: boolean; osc_note: string | null;
+}
 
 /** The Telegram digest. Returns how many messages were sent. */
 export async function sendDigest(sql: postgres.Sql, settings: AlertSettings, errors: string[]): Promise<number> {
@@ -117,8 +139,9 @@ export async function sendDigest(sql: postgres.Sql, settings: AlertSettings, err
     for (const h of earlier) if (!shown.some((s) => s.tf === h.tf)) shown.push(h);
     shown.sort((a, b) => tfSort(a.tf, b.tf) || a.ratio - b.ratio);
     for (const h of shown) {
-      const dot = h.direction === "bull" ? "🟢" : "🔴";
-      lines.push(spoilerIfNew(`${dot} Fib - ${tfLabel(h.tf)} ${h.ratio} fib hit · ${fmtPrice(h.level)}${newHitIds.has(h.id) ? " 🆕" : ""}`));
+      const dot = h.confluence ? "🟡" : h.direction === "bull" ? "🟢" : "🔴";
+      lines.push(spoilerIfNew(`${dot} Fib - ${tfLabel(h.tf)} ${h.ratio} fib hit · ${fmtPrice(h.level)}${newHitIds.has(h.id) ? " 🆕" : ""}` +
+        (h.confluence ? ` (Prime Osc ${h.direction === "bull" ? "oversold" : "overbought"}: ${h.osc_note})` : "")));
     }
     blocks.push(lines.join("\n"));
   }

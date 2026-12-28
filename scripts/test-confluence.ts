@@ -272,14 +272,22 @@ async function e2e() {
   assert.equal(sum.levelHits, 0);
   assert.equal(sent.length, 0);
   // A new hit (the red fib's 0.5 at 110, from below) repeats the earlier hit
+  // With the Prime Oscillator above +70 on 4H, the red fib's hit is a confluence (🟡); the green one stays as it was.
+  await s`
+    INSERT INTO osc_signals (symbol, tf, side, level, started_t, last_t, last_value, peak, sent, detected_at)
+    VALUES ('TESTUSDT.P', '4h', 'ob', 70, now() - interval '8 hours', now() - interval '4 hours', 78.4, 81, true, now() - interval '1 day')`;
   recent15 = path([105, 110.05], 4, M15, now + M15);
   sum = await tick(s);
   assert.equal(sum.levelHits, 1);
   assert.equal(sent[0], [
     "<b>TEST</b>",
-    "<tg-spoiler>🔴 Fib - 1H 0.5 fib hit · 110 🆕</tg-spoiler>",
+    "🌡️ Prime Osc above +70 - 4H +78",
+    "<tg-spoiler>🟡 Fib - 1H 0.5 fib hit · 110 🆕 (Prime Osc overbought: 4H +78)</tg-spoiler>",
     "🟢 Fib - 4H 0.5 fib hit · 90",
   ].join("\n"));
+  const hits = await s`SELECT tf, confluence, osc_note FROM level_hits ORDER BY tf`;
+  assert.deepEqual(hits.map((h) => `${h.tf} ${h.confluence} ${h.osc_note}`), ["1h true 4H +78", "4h false null"]);
+  await s`DELETE FROM osc_signals`;
   recent15 = null;
   // A fib entered by hand goes once a candle on its timeframe closes beyond its start after it was added
   trendPoints = [95, 70]; // closes below the green fib's 80 low, never above the red fib's 120 high
