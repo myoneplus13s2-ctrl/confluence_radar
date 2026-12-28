@@ -10,11 +10,11 @@ import { getJson } from "./ui";
 // to a system notification, and plays the blocked ring on the next click.
 
 type Fmt = (s: string) => string;
-export type Kind = "bull" | "bear" | "gold" | "custom";
+export type Kind = "bull" | "bear" | "custom";
 
 export interface LevelHit {
   id: number; symbol: string; tf: string; direction: "bull" | "bear"; ratio: number; level: number; hit_at: string; detected_at: string;
-  high: number; low: number; source: "manual" | "auto"; forming: boolean; active: boolean; price: number | null; confluence: boolean;
+  high: number; low: number; source: "manual" | "auto"; forming: boolean; active: boolean; price: number | null;
 }
 
 /** One of the user's own price alerts (see /api/price-alerts). */
@@ -29,10 +29,9 @@ export interface AlarmSettings {
   volume: number; // 0..1
   sounds: Record<Kind, string>;
   notify: boolean;
-  only: "all" | "gold"; // no longer used: every fib hit rings (Gold was removed)
 }
 
-const DEFAULT_ALARM: AlarmSettings = { on: false, volume: 0.7, sounds: { bull: "rise", bear: "fall", gold: "bell", custom: "alarm" }, notify: false, only: "all" };
+const DEFAULT_ALARM: AlarmSettings = { on: false, volume: 0.7, sounds: { bull: "rise", bear: "fall", custom: "alarm" }, notify: false };
 
 type Note = [freq: number, start: number, dur: number, wave: OscillatorType];
 // Synthesised tones, plus sound files the owner added (in public/sounds)
@@ -137,10 +136,10 @@ export async function playSound(name: string, volume: number): Promise<boolean> 
 }
 
 export const KIND_LABEL: Record<Kind, string> = {
-  bull: "Green fib (bullish retest)", bear: "Red fib (bearish retest)", gold: "Gold + fib confluence", custom: "⏰ My alerts",
+  bull: "Green fib (bullish retest)", bear: "Red fib (bearish retest)", custom: "⏰ My alerts",
 };
 
-export const hitKind = (h: Pick<LevelHit, "direction" | "confluence">): Kind => (h.confluence ? "gold" : h.direction);
+export const hitKind = (h: Pick<LevelHit, "direction">): Kind => h.direction;
 const tfLabel = (tf: string) => tf.replace(/h$/, "H");
 const short = (s: string) => s.replace(/USDT\.P$/, "");
 
@@ -151,8 +150,7 @@ export function price(p: number | null | undefined): string {
 }
 
 export const hitText = (h: LevelHit) =>
-  `${short(h.symbol)} · ${tfLabel(h.tf)} ${h.direction === "bull" ? "green" : "red"} fib ${h.ratio} hit at ${price(h.level)}` +
-  (h.confluence ? ` · Gold ${h.direction === "bull" ? "Buy" : "Sell"} confluence` : "");
+  `${short(h.symbol)} · ${tfLabel(h.tf)} ${h.direction === "bull" ? "green" : "red"} fib ${h.ratio} hit at ${price(h.level)}`;
 
 export const alertText = (a: PriceAlertRow) =>
   `⏰ ${short(a.symbol)} ${a.direction === "down" ? "fell to" : a.direction === "up" ? "rose to" : "reached"} ${price(a.level)}` +
@@ -208,7 +206,7 @@ export function FibAlarm({ alarm, setAlarm, onHits }: { alarm: AlarmSettings; se
   const ring = useCallback(async (items: Toast[], title: string) => {
     if (!alarm.on || !items.length) return;
     setToasts((t) => [...items, ...t.filter((x) => !items.some((i) => i.key === x.key))].slice(0, 8));
-    const kind = (["custom", "gold", "bull", "bear"] as Kind[]).find((k) => items.some((i) => i.kind === k))!;
+    const kind = (["custom", "bull", "bear"] as Kind[]).find((k) => items.some((i) => i.kind === k))!;
     const played = await playSound(alarm.sounds[kind], alarm.volume);
     if (!played) pending.current = kind;
     setArmed(played);
@@ -328,7 +326,7 @@ export function FibAlarm({ alarm, setAlarm, onHits }: { alarm: AlarmSettings; se
   return (
     <>
       <button className={`btn small alarm-chip ${alarm.on ? "on" : ""}`} title="Sound when price hits a fib level or one of your alerts (while this page is open)"
-        onClick={() => { const on = !alarm.on; setAlarm({ on }); if (on) playSound(alarm.sounds.gold, alarm.volume); }}>
+        onClick={() => { const on = !alarm.on; setAlarm({ on }); if (on) playSound(alarm.sounds.bull, alarm.volume); }}>
         {alarm.on ? (armed ? "🔔 Alarm on" : "🔇 Alarm muted") : "🔕 Alarm off"}
       </button>
       {alarm.on && !armed && (
@@ -431,7 +429,7 @@ export function FibHits({ fmt, refresh, alarm, setAlarm }: { fmt: Fmt; refresh: 
                     <td className="nowrap">
                       {tfLabel(h.tf)} {h.direction === "bull" ? "green" : "red"} fib
                       <div className="small muted">
-                        {h.confluence ? `Gold ${h.direction === "bull" ? "Buy" : "Sell"} confluence` : h.direction === "bull" ? "bullish retest" : "bearish retest"}
+                        {h.direction === "bull" ? "bullish retest" : "bearish retest"}
                         {h.forming ? " · leg forming" : ""}{h.active ? "" : " · fib since broken"}
                       </div>
                     </td>
