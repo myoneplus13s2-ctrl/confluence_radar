@@ -73,7 +73,8 @@ export async function storedCandles(sql: postgres.Sql, symbol: string, tf: strin
 const DAY = 86400_000;
 const H8 = 8 * 3600_000;
 
-/** 8H candles (00:00, 08:00 and 16:00 UTC, as TradingView draws them) from closed 4H ones. The one not yet over is left out. */
+/** 8H candles (00:00, 08:00 and 16:00 UTC, as TradingView draws them) from closed 4H ones, volume added up (the Prime
+ * Oscillator's money-flow part needs it). The one not yet over is left out. */
 export function eightHourFrom4h(candles: Candle[], now = Date.now()): Candle[] {
   const current = now - (now % H8);
   const out: Candle[] = [];
@@ -85,7 +86,8 @@ export function eightHourFrom4h(candles: Candle[], now = Date.now()): Candle[] {
       last.h = Math.max(last.h, c.h);
       last.l = Math.min(last.l, c.l);
       last.c = c.c;
-    } else out.push({ t, o: c.o, h: c.h, l: c.l, c: c.c });
+      last.v = (last.v ?? 0) + (c.v ?? 0);
+    } else out.push({ t, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v ?? 0 });
   }
   return out;
 }
